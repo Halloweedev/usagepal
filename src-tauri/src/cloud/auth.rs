@@ -31,8 +31,14 @@ use std::sync::Mutex;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 
-/// Where the browser half of the flow lives.
-pub const CONNECT_URL: &str = "https://usagepal.app/connect/app";
+/// Path of the browser half of the flow, appended to the configured base URL.
+///
+/// Derived from `api::base_url()` rather than hardcoded, so that setting
+/// `USAGEPAL_CLOUD_BASE_URL` points the WHOLE flow at one backend. When only the
+/// API honoured the override, `Sign in` opened production while every other call
+/// went to localhost — the sign-in could never complete against a local server,
+/// which made end-to-end testing without deploying impossible.
+pub const CONNECT_PATH: &str = "/connect/app";
 
 /// 32 bytes. Base64url-no-pad encodes that to 43 characters, inside the
 /// server's 16..=128 window with room to spare.
@@ -63,7 +69,7 @@ pub fn connect_url(nonce: &str) -> String {
     // change to the generator fails loudly here instead of silently producing a
     // link the server rejects.
     debug_assert!(is_valid_state(nonce));
-    format!("{CONNECT_URL}?state={nonce}")
+    format!("{}{CONNECT_PATH}?state={nonce}", crate::cloud::api::base_url())
 }
 
 /// The nonce for the sign-in currently awaiting a callback.
@@ -266,10 +272,25 @@ mod tests {
 
     #[test]
     fn connect_url_is_the_documented_endpoint() {
+        // No env override in the default test environment, so this is the
+        // production endpoint — the value a shipped build uses.
         let nonce = new_nonce();
         let url = connect_url(&nonce);
-        assert!(url.starts_with("https://usagepal.app/connect/app?state="));
+        assert!(url.starts_with("https://usagepal.app/connect/app?state="), "{url}");
         assert!(url.ends_with(&nonce));
+    }
+
+    #[test]
+    fn connect_url_follows_the_base_url_override() {
+        // The property that makes local end-to-end testing possible: one env var
+        // moves the API *and* the browser sign-in to the same backend. These two
+        // pointing at different servers is a sign-in that can never complete.
+        let base = crate::cloud::api::base_url();
+        let url = connect_url(&new_nonce());
+        assert!(
+            url.starts_with(&format!("{base}/connect/app?state=")),
+            "connect_url {url} does not sit under base_url {base}"
+        );
     }
 
     #[test]

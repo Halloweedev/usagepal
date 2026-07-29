@@ -34,10 +34,14 @@ const BASE_URL_ENV: &str = "USAGEPAL_CLOUD_BASE_URL";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn base_url() -> String {
-    std::env::var(BASE_URL_ENV)
+    let raw = std::env::var(BASE_URL_ENV)
         .ok()
         .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_BASE_URL.to_string())
+        .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
+    // Trailing slash trimmed so every `format!("{base}/api/...")` in this module
+    // produces one separator, not two. A developer setting
+    // `USAGEPAL_CLOUD_BASE_URL=http://localhost:8787/` should not get 404s for it.
+    raw.trim().trim_end_matches('/').to_string()
 }
 
 /// Every way a cloud call can fail, in the shape the UI needs.
