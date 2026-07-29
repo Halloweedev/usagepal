@@ -138,9 +138,19 @@ describe("AccountMenuButton", () => {
     renderWith({ signedIn: true, syncEnabled: true, state: "synced", username: "ragnar-athena" })
     await userEvent.click(screen.getByRole("button"))
     const texts = state.itemsCreated.map((i) => i.text)
-    expect(texts).toContain("Manage public profile")
+    expect(texts).toContain("Account settings")
+    expect(texts).toContain("View public profile")
     expect(texts).toContain("Sync now")
     expect(texts).toContain("Sign out")
+  })
+
+  it("always offers Account settings, even before a username exists", async () => {
+    // /account is where the picture and visibility are changed, and it is
+    // reachable from the account id alone — unlike the public profile, whose URL
+    // needs a username. Without this the feature is unreachable from the app.
+    renderWith({ signedIn: true, syncEnabled: true, username: null })
+    await userEvent.click(screen.getByRole("button"))
+    expect(state.itemsCreated.map((i) => i.text)).toContain("Account settings")
   })
 
   it("disables Sync now when uploading is switched off", async () => {
@@ -160,6 +170,6 @@ describe("AccountMenuButton", () => {
   it("omits the profile link for an account with no username yet", async () => {
     renderWith({ signedIn: true, syncEnabled: true, username: null })
     await userEvent.click(screen.getByRole("button"))
-    expect(state.itemsCreated.map((i) => i.text)).not.toContain("Manage public profile")
+    expect(state.itemsCreated.map((i) => i.text)).not.toContain("View public profile")
   })
 })

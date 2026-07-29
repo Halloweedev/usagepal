@@ -25,6 +25,13 @@ const DOT_TONE: Record<CloudConnection, string> = {
 }
 
 const PROFILE_BASE = "https://usagepal.app/u/"
+/**
+ * Account settings live on the website, not in the app: changing your picture
+ * needs an upload, a public/private toggle and a confirmation step, and the
+ * picture is a property of the public profile. The app links out rather than
+ * duplicating that surface.
+ */
+const ACCOUNT_URL = "https://usagepal.app/account"
 
 function accountLabel(status: CloudStatus): string {
   // Deliberately not "Sign in to UsagePal". Every button in this app is a
@@ -50,11 +57,20 @@ export function AccountMenuButton({ className }: { className?: string }) {
 
     void (async () => {
       const items = []
+      items.push(
+        await MenuItem.new({
+          id: "account-settings",
+          text: "Account settings",
+          action: () => {
+            void openUrl(ACCOUNT_URL)
+          },
+        }),
+      )
       if (status.username) {
         items.push(
           await MenuItem.new({
             id: "account-profile",
-            text: "Manage public profile",
+            text: "View public profile",
             action: () => {
               void openUrl(`${PROFILE_BASE}${status.username}`)
             },

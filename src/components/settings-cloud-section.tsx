@@ -150,9 +150,12 @@ export function SettingsCloudSection() {
           )}
         </div>
 
-        {status.signedIn && status.username && (
+        {status.signedIn && (
           <p className="text-xs text-muted-foreground">
-            Manage your public profile at usagepal.app/u/{status.username}
+            {/* Two different places on purpose: /account is where you change your
+                picture and visibility, /u/<name> is what everyone else sees. */}
+            Change your picture and visibility at usagepal.app/account
+            {status.username && <> · your public profile is usagepal.app/u/{status.username}</>}
           </p>
         )}
       </div>
