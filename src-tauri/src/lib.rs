@@ -1,5 +1,6 @@
 mod beta_updater;
 mod clinepass_key;
+mod cloud;
 mod config;
 mod local_http_api;
 mod log_path;
@@ -897,6 +898,13 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        // No `deep-link` permission is granted to the webview in
+        // capabilities/default.json, and that omission is deliberate. The
+        // plugin's default permission exposes `get_current`, which returns the
+        // URL the app was opened with — and for `usagepal://auth` that URL
+        // carries a live exchange code. The callback is handled in Rust
+        // (crate::cloud::auth) and the front end never sees it.
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_nspanel::init())
