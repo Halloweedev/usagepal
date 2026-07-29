@@ -30,6 +30,19 @@ export const INITIAL_STATUS: CloudStatus = {
 /** States in which the app is uploading, or would be if it could. */
 const ACTIVE: CloudConnection[] = ["cloud_on", "syncing", "synced", "offline", "sync_failed"]
 
+/**
+ * Whether a value from the IPC boundary is actually a status.
+ *
+ * Not paranoia about Rust: `commands.cloudStatus()` resolves to `undefined` if
+ * the invoke layer is unavailable or returns nothing, and storing that would
+ * crash every consumer on the next render with an unreadable
+ * "cannot read properties of undefined". A malformed status is dropped and the
+ * last good one kept, which degrades to "the UI is slightly stale" instead.
+ */
+function isCloudStatus(value: unknown): value is CloudStatus {
+  return typeof value === "object" && value !== null && typeof (value as CloudStatus).state === "string"
+}
+
 type AppCloudStore = {
   status: CloudStatus
   hydrated: boolean
@@ -59,14 +72,16 @@ export const useAppCloudStore = create<AppCloudStore>((set, get) => ({
     if (get().hydrated) return
     try {
       const status = await commands.cloudStatus()
-      set({ status, hydrated: true })
+      set(isCloudStatus(status) ? { status, hydrated: true } : { hydrated: true })
     } catch (error) {
       console.error("Failed to read cloud status:", error)
       set({ hydrated: true })
     }
   },
 
-  applyStatus: (status) => set({ status }),
+  applyStatus: (status) => {
+    if (isCloudStatus(status)) set({ status })
+  },
 
   signIn: async () => {
     // Opens the system browser and returns immediately. The sign-in completes

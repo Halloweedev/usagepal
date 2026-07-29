@@ -24,6 +24,7 @@ import { GlobalShortcutSection } from "@/components/global-shortcut-section";
 import { ClinePassKeyDialog } from "@/components/clinepass-key-dialog";
 import { OpenRouterKeyDialog } from "@/components/openrouter-key-dialog";
 import { SettingsAdvancedSection } from "@/components/settings-advanced-section";
+import { SettingsCloudSection } from "@/components/settings-cloud-section";
 import { SupporterSection } from "@/components/supporter-section";
 import { ProviderIconMask } from "@/components/provider-icon-mask";
 import { getBarFillLayout, getTrayIconSizePx } from "@/lib/tray-bars-icon";
@@ -852,6 +853,10 @@ export function SettingsPage({
           )}
         </section>
         <SupporterSection />
+      </SettingsGroup>
+
+      <SettingsGroup>
+        <SettingsCloudSection />
       </SettingsGroup>
 
       <SettingsAdvancedSection

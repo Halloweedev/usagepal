@@ -122,3 +122,26 @@ describe("app cloud store", () => {
     expect(isCloudActive(status({ signedIn: true, syncEnabled: true, state: "sync_failed" }))).toBe(true)
   })
 })
+
+describe("app cloud store — malformed input", () => {
+  beforeEach(() => {
+    Object.values(commandsMock).forEach((fn) => fn.mockReset())
+    useAppCloudStore.getState().resetState()
+  })
+
+  it("keeps the last good status when the command returns nothing", async () => {
+    // `commands.cloudStatus()` resolves to undefined when the invoke layer is
+    // unavailable. Storing that crashes every consumer on the next render.
+    commandsMock.cloudStatus.mockResolvedValue(undefined)
+    await useAppCloudStore.getState().hydrate()
+    expect(useAppCloudStore.getState().status).toEqual(INITIAL_STATUS)
+    expect(useAppCloudStore.getState().status.displayName).toBeNull()
+  })
+
+  it("ignores a malformed status event", () => {
+    useAppCloudStore.getState().applyStatus(undefined as unknown as CloudStatus)
+    expect(useAppCloudStore.getState().status).toEqual(INITIAL_STATUS)
+    useAppCloudStore.getState().applyStatus({} as CloudStatus)
+    expect(useAppCloudStore.getState().status).toEqual(INITIAL_STATUS)
+  })
+})
