@@ -109,7 +109,7 @@ export function DoneStep({
 
   const alertsText =
     alertsEnabled > 0 ? `${alertsEnabled} alert${alertsEnabled === 1 ? "" : "s"} on` : "Alerts off"
-  const loginText = startOnLogin ? "Starts when you sign in" : "Starts only when you open it"
+  const loginText = startOnLogin ? "Starts when your Mac starts" : "Starts only when you open it"
 
   return (
     <StepShell

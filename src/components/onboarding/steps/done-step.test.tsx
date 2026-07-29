@@ -35,7 +35,7 @@ describe("DoneStep", () => {
     render(<DoneStep alertsEnabled={2} startOnLogin={true} onFinish={() => {}} busy={false} />)
     expect(screen.getByRole("heading", { name: "You're all set" })).toBeInTheDocument()
     expect(screen.getByText("2 alerts on")).toBeInTheDocument()
-    expect(screen.getByText("Starts when you sign in")).toBeInTheDocument()
+    expect(screen.getByText("Starts when your Mac starts")).toBeInTheDocument()
   })
 
   it("summarizes a skipped setup", () => {

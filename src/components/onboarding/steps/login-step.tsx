@@ -17,7 +17,7 @@ export function LoginStep({ onContinue, busy, backButton }: LoginStepProps) {
 
   return (
     <StepShell
-      title="Start when you sign in"
+      title="Start UsagePal on launch"
       description="Launch UsagePal quietly with macOS so your menu-bar usage is ready before you need it."
       actions={
         <>
@@ -44,7 +44,7 @@ export function LoginStep({ onContinue, busy, backButton }: LoginStepProps) {
             onClick={() => setEnabled((value) => !value)}
             className="flex w-full items-center justify-between rounded-xl px-4 py-3 transition-colors hover:bg-muted/60"
           >
-            <span className="text-sm font-medium text-foreground">Start UsagePal at login</span>
+            <span className="text-sm font-medium text-foreground">Start UsagePal when my Mac starts</span>
             <span
               aria-hidden
               className={cn(

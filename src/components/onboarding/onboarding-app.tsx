@@ -1,6 +1,7 @@
 // src/components/onboarding/onboarding-app.tsx
 import { useEffect, useState } from "react"
 import { invoke, isTauri } from "@tauri-apps/api/core"
+import { commands } from "@/bindings"
 import { CaretLeft } from "@phosphor-icons/react"
 
 import { syncAutostart } from "@/lib/autostart"
@@ -21,11 +22,12 @@ import { WelcomeStep } from "@/components/onboarding/steps/welcome-step"
 import { TourStep } from "@/components/onboarding/steps/tour-step"
 import { NotificationsStep } from "@/components/onboarding/steps/notifications-step"
 import { LoginStep } from "@/components/onboarding/steps/login-step"
+import { CloudStep } from "@/components/onboarding/steps/cloud-step"
 import { DoneStep, type ProviderSelection } from "@/components/onboarding/steps/done-step"
 
-const steps = ["welcome", "tour", "notifications", "login", "done"] as const
+const steps = ["welcome", "tour", "notifications", "cloud", "login", "done"] as const
 type Step = (typeof steps)[number]
-type BusyAction = "notifications" | "login" | "settings" | "finish" | null
+type BusyAction = "notifications" | "cloud" | "login" | "settings" | "finish" | null
 
 const stepIndex = (step: Step) => steps.indexOf(step)
 
@@ -55,6 +57,46 @@ function OnboardingApp() {
       }
     } catch (error) {
       console.error("Failed to request notification permission:", error)
+    } finally {
+      setBusyAction(null)
+      next()
+    }
+  }
+
+  /**
+   * Record the sharing choice, then hand off to the browser for GitHub.
+   *
+   * Sign-in completes later, through the deep-link callback — there is nothing
+   * to await, so the step advances immediately rather than parking the user on
+   * a spinner while they are in Safari.
+   */
+  async function startCloudSignIn(share: boolean) {
+    setBusyAction("cloud")
+    try {
+      await commands.cloudSetSyncEnabled(share)
+      await commands.cloudSignIn()
+    } catch (error) {
+      console.error("Failed to start cloud sign-in:", error)
+    } finally {
+      setBusyAction(null)
+      next()
+    }
+  }
+
+  /**
+   * "Continue without an account".
+   *
+   * With sharing ON this creates an ANONYMOUS cloud account, claimable later.
+   * With it OFF the app stays entirely local and nothing is created — which is
+   * the whole point of the checkbox being visible on this screen.
+   */
+  async function skipCloudSignIn(share: boolean) {
+    setBusyAction("cloud")
+    try {
+      await commands.cloudSetSyncEnabled(share)
+      if (share) await commands.cloudCreateAnonymous()
+    } catch (error) {
+      console.error("Failed to set up cloud sync:", error)
     } finally {
       setBusyAction(null)
       next()
@@ -150,6 +192,14 @@ function OnboardingApp() {
             onEnable={enableNotifications}
             onSkip={next}
             busy={busyAction === "notifications"}
+            backButton={backButton}
+          />
+        )}
+        {step === "cloud" && (
+          <CloudStep
+            onSignIn={startCloudSignIn}
+            onSkip={skipCloudSignIn}
+            busy={busyAction === "cloud"}
             backButton={backButton}
           />
         )}

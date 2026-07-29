@@ -6,8 +6,8 @@ import { LoginStep } from "@/components/onboarding/steps/login-step"
 describe("LoginStep", () => {
   it("defaults the switch to on", () => {
     render(<LoginStep onContinue={() => {}} busy={false} />)
-    expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
-    expect(screen.getByRole("switch", { name: /Start UsagePal at login/ })).toBeChecked()
+    expect(screen.getByRole("heading", { name: "Start UsagePal on launch" })).toBeInTheDocument()
+    expect(screen.getByRole("switch", { name: /Start UsagePal when my Mac starts/ })).toBeChecked()
   })
 
   it("continues with the switch on", async () => {
@@ -20,7 +20,7 @@ describe("LoginStep", () => {
   it("flips the switch and continues with it off", async () => {
     const onContinue = vi.fn()
     render(<LoginStep onContinue={onContinue} busy={false} />)
-    const toggle = screen.getByRole("switch", { name: /Start UsagePal at login/ })
+    const toggle = screen.getByRole("switch", { name: /Start UsagePal when my Mac starts/ })
     await userEvent.click(toggle)
     expect(toggle).not.toBeChecked()
     await userEvent.click(screen.getByRole("button", { name: "Continue" }))
@@ -36,7 +36,7 @@ describe("LoginStep", () => {
     render(<LoginStep onContinue={() => {}} busy={false} />)
     const preview = screen.getByTestId("menubar-preview")
     expect(preview).toHaveAttribute("data-dimmed", "false")
-    await userEvent.click(screen.getByRole("switch", { name: /Start UsagePal at login/ }))
+    await userEvent.click(screen.getByRole("switch", { name: /Start UsagePal when my Mac starts/ }))
     expect(preview).toHaveAttribute("data-dimmed", "true")
   })
 })

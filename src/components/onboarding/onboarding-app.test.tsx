@@ -30,6 +30,13 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(() => Promise.resolve()),
 }))
 
+vi.mock("@/bindings", () => ({
+  commands: {
+    cloudSetSyncEnabled: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    cloudSignIn: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    cloudCreateAnonymous: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+  },
+}))
 vi.mock("@/components/ui/tooltip", () => import("@/test/tooltip-mock"))
 
 vi.mock("@/lib/settings", async () => {
@@ -59,10 +66,19 @@ async function goToNotifications() {
   expect(screen.getByRole("heading", { name: "Choose your alerts" })).toBeInTheDocument()
 }
 
-async function goToLogin() {
+async function goToCloud() {
   await goToNotifications()
   await userEvent.click(screen.getByRole("button", { name: "Not now" }))
-  expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Sign in to UsagePal" })).toBeInTheDocument()
+}
+
+async function goToLogin() {
+  await goToCloud()
+  // Skipping with sharing left ON, which is the default.
+  await userEvent.click(screen.getByRole("button", { name: "Continue without an account" }))
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Start UsagePal on launch" })).toBeInTheDocument()
+  )
 }
 
 async function goToDone() {
@@ -122,7 +138,7 @@ describe("OnboardingApp", () => {
     expect(state.invokeMock).toHaveBeenCalledWith("finish_onboarding", { openSettings: false })
   })
 
-  it("walks value-first through all five steps", async () => {
+  it("walks value-first through all six steps", async () => {
     render(<OnboardingApp />)
 
     expect(screen.getByRole("heading", { name: "Welcome to UsagePal" })).toBeInTheDocument()
@@ -133,7 +149,12 @@ describe("OnboardingApp", () => {
     expect(screen.getByRole("heading", { name: "Choose your alerts" })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: "Not now" }))
-    expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Sign in to UsagePal" })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Continue without an account" }))
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Start UsagePal on launch" })).toBeInTheDocument()
+    )
 
     await userEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() =>
@@ -182,7 +203,7 @@ describe("OnboardingApp", () => {
         sessionReset: false,
       })
     )
-    expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Sign in to UsagePal" })).toBeInTheDocument()
   })
 
   it("does not save alerts when permission is denied", async () => {
@@ -193,7 +214,7 @@ describe("OnboardingApp", () => {
     await userEvent.click(screen.getByRole("button", { name: "Enable notifications" }))
 
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "Sign in to UsagePal" })).toBeInTheDocument()
     )
     expect(state.savePaceNotificationSettingsMock).not.toHaveBeenCalled()
   })
@@ -211,7 +232,7 @@ describe("OnboardingApp", () => {
       expect(errorSpy).toHaveBeenCalledWith("Failed to request notification permission:", error)
     )
     expect(state.savePaceNotificationSettingsMock).not.toHaveBeenCalled()
-    expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Sign in to UsagePal" })).toBeInTheDocument()
   })
 
   it("applies start on login when left on", async () => {
@@ -230,7 +251,7 @@ describe("OnboardingApp", () => {
     render(<OnboardingApp />)
     await goToLogin()
 
-    await userEvent.click(screen.getByRole("switch", { name: /Start UsagePal at login/ }))
+    await userEvent.click(screen.getByRole("switch", { name: /Start UsagePal when my Mac starts/ }))
     await userEvent.click(screen.getByRole("button", { name: "Continue" }))
 
     await waitFor(() => expect(state.saveStartOnLoginMock).toHaveBeenCalledWith(false))
@@ -277,7 +298,7 @@ describe("OnboardingApp", () => {
 
     permission.resolve("granted")
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "Sign in to UsagePal" })).toBeInTheDocument()
     )
   })
 
@@ -288,7 +309,11 @@ describe("OnboardingApp", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Enable notifications" }))
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Start when you sign in" })).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "Sign in to UsagePal" })).toBeInTheDocument()
+    )
+    await userEvent.click(screen.getByRole("button", { name: "Continue without an account" }))
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Start UsagePal on launch" })).toBeInTheDocument()
     )
     await userEvent.click(screen.getByRole("button", { name: "Continue" }))
 
@@ -296,7 +321,7 @@ describe("OnboardingApp", () => {
     await waitFor(() => expect(screen.getByText("2 alerts on")).toBeInTheDocument(), {
       timeout: 3000,
     })
-    expect(screen.getByText("Starts when you sign in")).toBeInTheDocument()
+    expect(screen.getByText("Starts when your Mac starts")).toBeInTheDocument()
   })
 
   it("skips setup from the welcome step", async () => {
