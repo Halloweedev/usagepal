@@ -878,12 +878,19 @@ pub fn run() {
             clinepass_key::clear_clinepass_key,
             openrouter_key::openrouter_key_status,
             openrouter_key::save_openrouter_key,
-            openrouter_key::clear_openrouter_key
+            openrouter_key::clear_openrouter_key,
+            cloud::commands::cloud_status,
+            cloud::commands::cloud_sign_in,
+            cloud::commands::cloud_sign_out,
+            cloud::commands::cloud_set_sync_enabled,
+            cloud::commands::cloud_sync_now,
+            cloud::commands::cloud_create_anonymous
         ])
         .events(tauri_specta::collect_events![
             ProbeResult,
             ProbeBatchComplete,
-            beta_updater::BetaUpdateProgress
+            beta_updater::BetaUpdateProgress,
+            cloud::commands::CloudStatusChanged
         ]);
 
     #[cfg(debug_assertions)]
@@ -934,9 +941,23 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_keylight::init(crate::keylight::config()))
+        .manage(cloud::commands::CloudState::default())
         .invoke_handler(specta_builder.invoke_handler())
         .setup(move |app| {
             specta_builder.mount_events(app);
+
+            // The auth callback is handled here, in Rust, and never reaches the
+            // webview — the URL carries a live exchange code. `handle_deep_link`
+            // drops anything whose `state` is not the nonce this app minted.
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        cloud::commands::handle_deep_link(&handle, url.as_str());
+                    }
+                });
+            }
 
             std::thread::spawn(crate::keylight::report_on_launch);
 
@@ -1098,12 +1119,19 @@ fn export_bindings() {
             clinepass_key::clear_clinepass_key,
             openrouter_key::openrouter_key_status,
             openrouter_key::save_openrouter_key,
-            openrouter_key::clear_openrouter_key
+            openrouter_key::clear_openrouter_key,
+            cloud::commands::cloud_status,
+            cloud::commands::cloud_sign_in,
+            cloud::commands::cloud_sign_out,
+            cloud::commands::cloud_set_sync_enabled,
+            cloud::commands::cloud_sync_now,
+            cloud::commands::cloud_create_anonymous
         ])
         .events(tauri_specta::collect_events![
             ProbeResult,
             ProbeBatchComplete,
-            beta_updater::BetaUpdateProgress
+            beta_updater::BetaUpdateProgress,
+            cloud::commands::CloudStatusChanged
         ]);
 
     builder

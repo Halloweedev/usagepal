@@ -11,6 +11,8 @@
 
 pub mod api;
 pub mod auth;
+pub mod commands;
 pub mod state;
+pub mod status;
 pub mod sync;
 pub mod token;

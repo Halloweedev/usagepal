@@ -157,7 +157,9 @@ pub struct PairedDevice {
 }
 
 /// `/api/me` — everything the account UI needs in one call.
-#[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
+// No `specta::Type`: `Me` never crosses into the webview. What the front end
+// sees is `CloudStatus`, which copies across only the fields it renders.
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Me {
     pub username: Option<String>,

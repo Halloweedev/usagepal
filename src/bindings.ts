@@ -68,11 +68,29 @@ export const commands = {
 	openrouterKeyStatus: () => __TAURI_INVOKE<KeyStatus>("openrouter_key_status"),
 	saveOpenrouterKey: (key: string) => typedError<null, string>(__TAURI_INVOKE("save_openrouter_key", { key })),
 	clearOpenrouterKey: () => typedError<null, string>(__TAURI_INVOKE("clear_openrouter_key")),
+	cloudStatus: () => __TAURI_INVOKE<CloudStatus>("cloud_status"),
+	/**  Open the system browser to the connect page. */
+	cloudSignIn: () => typedError<null, string>(__TAURI_INVOKE("cloud_sign_in")),
+	/**
+	 *  Sign out: forget the credential, keep the data.
+	 * 
+	 *  **Nothing is deleted server-side.** Spec §5.3 — disabling sync never deletes
+	 *  anything, and deletion is a separate explicit action that is not in Phase 1.
+	 */
+	cloudSignOut: () => typedError<null, string>(__TAURI_INVOKE("cloud_sign_out")),
+	cloudSetSyncEnabled: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("cloud_set_sync_enabled", { enabled })),
+	cloudSyncNow: () => typedError<null, string>(__TAURI_INVOKE("cloud_sync_now")),
+	/**
+	 *  Create an anonymous cloud account (spec §4.2) — "Continue without an
+	 *  account" with sharing left on.
+	 */
+	cloudCreateAnonymous: () => typedError<null, string>(__TAURI_INVOKE("cloud_create_anonymous")),
 };
 
 /** Events */
 export const events = {
 	betaUpdateProgress: makeEvent<BetaUpdateProgress>("beta-update:progress"),
+	cloudStatus: makeEvent<CloudStatusChanged>("cloud:status"),
 	probeBatchComplete: makeEvent<ProbeBatchComplete>("probe:batch-complete"),
 	probeResult: makeEvent<ProbeResult>("probe:result"),
 };
@@ -106,6 +124,67 @@ export type ClinePassKeyStatus = {
 	saved: boolean,
 	fromEnv: boolean,
 };
+
+/**  Spec §6.5. One of these is on the sidebar dot and in Settings → Cloud. */
+export type CloudConnection = 
+/**  No account, or sync switched off. The app is fully functional. */
+"local_only" | 
+/**  Signed in and syncing is on, but nothing has been uploaded yet. */
+"cloud_on" | "syncing" | "synced" | 
+/**  The last attempt could not reach the server. */
+"offline" | 
+/**
+ *  The last attempt reached the server and was refused for a reason that
+ *  is not one of the two below.
+ */
+"sync_failed" | 
+/**  There is no usable credential. The user must sign in again. */
+"sign_in_required" | 
+/**
+ *  The credential is fine; the ACCOUNT is not in the private test. Note
+ *  that this never costs the user their token.
+ */
+"cloud_access_not_enabled";
+
+/**  Everything the front end renders, and nothing more. */
+export type CloudStatus = {
+	state: CloudConnection,
+	/**
+	 *  Whether the user has opted into uploading. Distinct from `state`, which
+	 *  folds in whether it is currently working.
+	 */
+	syncEnabled: boolean,
+	signedIn: boolean,
+	username: string | null,
+	displayName: string | null,
+	/**
+	 *  A `data:` URI, never a remote URL — the app's CSP is
+	 *  `img-src 'self' data: blob:`, so an `https://` avatar would not render.
+	 *  `None` means the front end draws the generated pixel avatar.
+	 */
+	avatar: string | null,
+	/**
+	 *  Seeds the generated pixel avatar. The account id, not the username, so
+	 *  the avatar survives a rename and a claim.
+	 */
+	avatarSeed: string | null,
+	isPrivate: boolean,
+	/**
+	 *  Milliseconds since the epoch, as `f64` because specta refuses to export
+	 *  64-bit integers across the IPC boundary (they lose precision in JS).
+	 *  A millisecond epoch is far inside `f64`'s exact-integer range, so the
+	 *  conversion is lossless until the year 287396.
+	 */
+	lastSyncAt: number | null,
+	/**  A sentence the user can act on, already phrased for display. */
+	message: string | null,
+};
+
+/**
+ *  Emitted whenever the cloud state changes, so the sidebar dot and the
+ *  Settings line follow the background thread without polling.
+ */
+export type CloudStatusChanged = CloudStatus;
 
 /**  Which sources currently hold a key — drives the API Keys card state without exposing the key. */
 export type KeyStatus = {
