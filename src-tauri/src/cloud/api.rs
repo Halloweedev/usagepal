@@ -170,6 +170,11 @@ pub struct Me {
     pub avatar_url: Option<String>,
     pub is_private: bool,
     pub cloud_access_enabled: bool,
+    /// What the generated pixel avatar is seeded from. The server falls this
+    /// back to the account id, so it is stable across a rename AND a claim —
+    /// seeding from the username would change a user's avatar under them.
+    #[serde(default)]
+    pub avatar_seed: Option<String>,
     /// Milliseconds since the epoch. The server already converted from its
     /// seconds column, so nothing here needs to.
     pub last_sync_at: Option<i64>,
@@ -325,9 +330,64 @@ pub fn sync(token: &str, rows: &[SyncDayRow]) -> CloudResult<SyncResult> {
     parse(&response)
 }
 
+/// Fetch a remote avatar and return it as a `data:` URI.
+///
+/// This exists because of the app's CSP. `src-tauri/tauri.conf.json` sets
+/// `img-src 'self' data: blob:`, so an `https://avatars.githubusercontent.com/…`
+/// URL simply does not render in the webview. Widening the CSP to a third-party
+/// host is the alternative, and it is worse: it would put an outbound request on
+/// a page that otherwise talks to nothing.
+///
+/// Fetching here instead has a second benefit — the bytes are cached in the
+/// status payload, so the avatar still renders with no network.
+///
+/// Returns `None` rather than an error on every failure path. A missing avatar
+/// falls back to the generated pixel one, which is a perfectly good outcome and
+/// not worth surfacing to the user.
+pub fn fetch_avatar_data_uri(url: &str) -> Option<String> {
+    // Only ever https, and only a URL the SERVER gave us. Never a user-supplied
+    // string: this function turns its argument into an outbound request.
+    if !url.starts_with("https://") {
+        return None;
+    }
+    let response = client().ok()?.get(url).send().ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/png")
+        .to_string();
+    // Refuse anything that is not an image. Without this, an HTML error page
+    // would be base64'd into an <img src> and rendered as a broken image.
+    if !content_type.starts_with("image/") {
+        return None;
+    }
+    let bytes = response.bytes().ok()?;
+    // GitHub avatars are a few KB. A megabyte here would mean something is very
+    // wrong, and the payload crosses the IPC boundary on every status change.
+    if bytes.is_empty() || bytes.len() > 1_000_000 {
+        return None;
+    }
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Some(format!("data:{content_type};base64,{encoded}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_avatar_url_that_is_not_https_is_refused() {
+        // The argument becomes an outbound request. file:// and http:// are
+        // both refused before any connection is attempted.
+        assert_eq!(fetch_avatar_data_uri("http://example.invalid/a.png"), None);
+        assert_eq!(fetch_avatar_data_uri("file:///etc/passwd"), None);
+        assert_eq!(fetch_avatar_data_uri(""), None);
+    }
 
     #[test]
     fn a_refused_account_keeps_its_token_and_a_dead_one_does_not() {
@@ -449,6 +509,9 @@ mod tests {
         assert_eq!(me.avatar_url, None);
         assert!(!me.cloud_access_enabled);
         assert_eq!(me.last_sync_at, Some(1753800000000));
+        // Absent in the payload above: an older server that does not send it
+        // must not fail to parse.
+        assert_eq!(me.avatar_seed, None);
     }
 
     #[test]

@@ -20,6 +20,7 @@ import {
 import { CSS } from "@dnd-kit/utilities"
 
 import { cn } from "@/lib/utils"
+import { AccountMenuButton } from "@/components/account-menu"
 import { getProviderIconColor } from "@/lib/color"
 import { useDarkMode } from "@/hooks/use-dark-mode"
 import { Logo } from "@/components/logo"
@@ -246,6 +247,9 @@ export function SideNav({
       >
         <Gear className="size-6" />
       </NavButton>
+
+      {/* Account — below Settings, per spec §7.2. */}
+      <AccountMenuButton />
     </nav>
   )
 }

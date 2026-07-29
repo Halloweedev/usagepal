@@ -64,12 +64,7 @@ impl CloudState {
         status::build(
             &inputs,
             runtime.me.as_ref(),
-            // TODO(cloud): seed the generated avatar once /api/me returns
-            // `avatarSeed`. The column and the claim-time carry-over both exist
-            // server-side; only the response field is missing. Until then the
-            // front end falls back to its own placeholder rather than seeding
-            // from a username, which would change under a rename.
-            None,
+            runtime.me.as_ref().and_then(|m| m.avatar_seed.as_deref()),
             runtime.avatar.clone(),
         )
     }
@@ -123,9 +118,35 @@ fn refresh_me(app: tauri::AppHandle) {
         let Ok(Some(token)) = store.read() else { return };
         match api::me(&token) {
             Ok(me) => {
+                // Fetched here, on this background thread, and BEFORE the lock
+                // is taken — it is a network call and must not be held across
+                // the mutex the UI thread reads through.
+                //
+                // Only when the URL changed. Re-downloading an unchanged avatar
+                // on every /api/me would spend a request per sync for a picture
+                // that is already in memory.
+                let previous_url = {
+                    let state = app.state::<CloudState>();
+                    let runtime = state.inner.lock().expect("cloud state mutex");
+                    runtime.me.as_ref().and_then(|m| m.avatar_url.clone())
+                };
+                let avatar = match me.avatar_url.as_deref() {
+                    Some(url) if Some(url) != previous_url.as_deref() => {
+                        api::fetch_avatar_data_uri(url)
+                    }
+                    Some(_) => {
+                        let state = app.state::<CloudState>();
+                        let runtime = state.inner.lock().expect("cloud state mutex");
+                        runtime.avatar.clone()
+                    }
+                    // No GitHub image: the front end draws the generated pixel
+                    // avatar from the seed instead.
+                    None => None,
+                };
                 {
                     let state = app.state::<CloudState>();
                     let mut runtime = state.inner.lock().expect("cloud state mutex");
+                    runtime.avatar = avatar;
                     runtime.me = Some(me);
                     // A successful /api/me clears a stale failure: whatever went
                     // wrong before, the credential and the network are fine now.

@@ -350,6 +350,7 @@ mod tests {
             avatar_url: None,
             is_private: true,
             cloud_access_enabled: true,
+            avatar_seed: Some("u1".into()),
             last_sync_at: Some(2_000),
         };
         let i = StatusInputs { last_sync_at: Some(1_000), ..inputs() };
