@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import type { CloudConnection, CloudStatus } from "@/bindings"
 import { useAppCloudStore } from "@/stores/app-cloud-store"
+import { CLOUD_STATE_TONE } from "@/lib/cloud-state-tone"
 
 /**
  * Settings → Cloud (spec §7.4).
@@ -24,19 +25,10 @@ const STATE_LABEL: Record<CloudConnection, string> = {
 }
 
 /**
- * Dot colour per state. Red is reserved for genuine failure — a refused account
- * and a missing sign-in are neither errors nor successes, so they are amber.
+ * Dot colour lives in @/lib/cloud-state-tone, shared with the account button on
+ * the rail. Red is reserved for genuine failure — a refused account and a
+ * missing sign-in are neither errors nor successes, so they are amber.
  */
-const STATE_TONE: Record<CloudConnection, string> = {
-  local_only: "bg-muted-foreground",
-  cloud_on: "bg-primary",
-  syncing: "bg-primary animate-pulse",
-  synced: "bg-primary",
-  offline: "bg-amber-500",
-  sync_failed: "bg-destructive",
-  sign_in_required: "bg-amber-500",
-  cloud_access_not_enabled: "bg-amber-500",
-}
 
 function formatLastSync(at: number | null): string {
   if (at == null) return "Never"
@@ -84,7 +76,7 @@ export function SettingsCloudSection() {
         <div className="flex items-center gap-2">
           <span
             aria-hidden
-            className={`size-2 rounded-full shrink-0 ${STATE_TONE[status.state]}`}
+            className={`size-2 rounded-full shrink-0 ${CLOUD_STATE_TONE[status.state]}`}
           />
           <span className="text-sm font-medium text-foreground">
             {STATE_LABEL[status.state]}

@@ -2,27 +2,16 @@ import { useCallback } from "react"
 import { UserCircle } from "@phosphor-icons/react"
 import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu"
 import { openUrl } from "@tauri-apps/plugin-opener"
-import type { CloudConnection, CloudStatus } from "@/bindings"
+import type { CloudStatus } from "@/bindings"
 import { PixelAvatar } from "@/components/pixel-avatar"
 import { useAppCloudStore } from "@/stores/app-cloud-store"
+import { CLOUD_STATE_TONE } from "@/lib/cloud-state-tone"
 import { cn } from "@/lib/utils"
 
 /**
  * The account entry at the foot of the 48px icon rail (spec §7.2), and the menu
  * it opens.
  */
-
-/** Dot colour per state. Matches Settings → Cloud so the two never disagree. */
-const DOT_TONE: Record<CloudConnection, string> = {
-  local_only: "bg-muted-foreground",
-  cloud_on: "bg-primary",
-  syncing: "bg-primary animate-pulse",
-  synced: "bg-primary",
-  offline: "bg-amber-500",
-  sync_failed: "bg-destructive",
-  sign_in_required: "bg-amber-500",
-  cloud_access_not_enabled: "bg-amber-500",
-}
 
 const PROFILE_BASE = "https://usagepal.app/u/"
 /**
@@ -136,7 +125,7 @@ export function AccountMenuButton({ className }: { className?: string }) {
           aria-hidden
           className={cn(
             "absolute bottom-1.5 right-1.5 size-2 rounded-full ring-2 ring-background",
-            DOT_TONE[status.state],
+            CLOUD_STATE_TONE[status.state],
           )}
         />
       )}
