@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener"
 import type { CloudStatus } from "@/bindings"
 import { PixelAvatar } from "@/components/pixel-avatar"
 import { useAppCloudStore } from "@/stores/app-cloud-store"
+import { ACCOUNT_URL, profileUrl } from "@/lib/cloud-links"
 import { CLOUD_STATE_TONE } from "@/lib/cloud-state-tone"
 import { cn } from "@/lib/utils"
 
@@ -12,15 +13,6 @@ import { cn } from "@/lib/utils"
  * The account entry at the foot of the 48px icon rail (spec §7.2), and the menu
  * it opens.
  */
-
-const PROFILE_BASE = "https://usagepal.app/u/"
-/**
- * Account settings live on the website, not in the app: changing your picture
- * needs an upload, a public/private toggle and a confirmation step, and the
- * picture is a property of the public profile. The app links out rather than
- * duplicating that surface.
- */
-const ACCOUNT_URL = "https://usagepal.app/account"
 
 function accountLabel(status: CloudStatus): string {
   // Deliberately not "Sign in to UsagePal". Every button in this app is a
@@ -55,13 +47,17 @@ export function AccountMenuButton({ className }: { className?: string }) {
           },
         }),
       )
-      if (status.username) {
+      // Captured, not read inside the action: the menu outlives this call, and
+      // the old `${PROFILE_BASE}${status.username}` would have opened /u/null
+      // rather than refusing if the account signed out while the menu was open.
+      const username = status.username
+      if (username) {
         items.push(
           await MenuItem.new({
             id: "account-profile",
             text: "View public profile",
             action: () => {
-              void openUrl(`${PROFILE_BASE}${status.username}`)
+              void openUrl(profileUrl(username))
             },
           }),
         )

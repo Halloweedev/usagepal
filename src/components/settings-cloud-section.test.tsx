@@ -22,6 +22,11 @@ vi.mock("@/stores/app-cloud-store", () => ({
   useAppCloudStore: (selector: (s: typeof state.store) => unknown) => selector(state.store),
 }))
 
+const opener = vi.hoisted(() => ({ openUrlMock: vi.fn() }))
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: (...a: unknown[]) => opener.openUrlMock(...a),
+}))
+
 import { SettingsCloudSection } from "./settings-cloud-section"
 
 const BASE: CloudStatus = {
@@ -125,5 +130,44 @@ describe("SettingsCloudSection", () => {
     expect(screen.getByText("Offline")).toBeInTheDocument()
     renderWith({ state: "sync_failed", signedIn: true, syncEnabled: true })
     expect(screen.getByText("Sync failed")).toBeInTheDocument()
+  })
+
+  /**
+   * The two addresses used to be printed as body text — "Change your picture
+   * and visibility at usagepal.app/account · your public profile is
+   * usagepal.app/u/<name>" — in a desktop app, where nothing in a paragraph is
+   * clickable and the only way to follow one was to retype it into a browser.
+   */
+  describe("the places this links out to", () => {
+    beforeEach(() => opener.openUrlMock.mockReset())
+
+    it("opens account settings on the web", async () => {
+      renderWith({ signedIn: true, state: "synced", username: "halloweedev" })
+      await userEvent.click(screen.getByRole("button", { name: /picture and visibility/i }))
+      expect(opener.openUrlMock).toHaveBeenCalledWith("https://usagepal.app/account")
+    })
+
+    it("opens the public profile at the account's username", async () => {
+      renderWith({ signedIn: true, state: "synced", username: "halloweedev" })
+      await userEvent.click(screen.getByRole("button", { name: /your public profile/i }))
+      expect(opener.openUrlMock).toHaveBeenCalledWith("https://usagepal.app/u/halloweedev")
+    })
+
+    it("offers no profile link before the account has a username", () => {
+      renderWith({ signedIn: true, state: "cloud_on", username: null })
+      expect(screen.queryByRole("button", { name: /your public profile/i })).not.toBeInTheDocument()
+    })
+
+    it("prints no url the reader would have to retype", () => {
+      const { container } = renderWith({
+        signedIn: true, state: "synced", username: "halloweedev",
+      })
+      expect(container.textContent).not.toMatch(/usagepal\.app/)
+    })
+
+    it("keeps both links out of a signed-out pane", () => {
+      renderWith({ signedIn: false, state: "local_only" })
+      expect(screen.queryByRole("button", { name: /picture and visibility/i })).not.toBeInTheDocument()
+    })
   })
 })
