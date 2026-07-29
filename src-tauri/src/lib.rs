@@ -959,6 +959,13 @@ pub fn run() {
                 });
             }
 
+            // The account's name and picture live only in memory and are filled
+            // in by /api/me. Without this a signed-in user got neither until
+            // something else happened to trigger a sync, and nothing does on a
+            // timer — so a restart showed a nameless account with a generated
+            // avatar until Sync now was pressed by hand.
+            cloud::commands::refresh_on_launch(app.handle().clone());
+
             std::thread::spawn(crate::keylight::report_on_launch);
 
             #[cfg(target_os = "macos")]

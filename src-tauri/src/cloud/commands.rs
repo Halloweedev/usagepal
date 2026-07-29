@@ -111,6 +111,30 @@ fn device_name() -> String {
         .unwrap_or_else(|| "Mac".to_string())
 }
 
+/// Fetch the account once, at startup.
+///
+/// [`Runtime`] is in-memory and starts empty, so every launch begins with no
+/// username, no display name and no avatar — however good the credential in the
+/// Keychain is. `refresh_me` is the only thing that fills them, and until this
+/// existed it was reached only as a side effect of a successful sync, a pairing,
+/// or creating an anonymous account.
+///
+/// Nothing schedules a sync on a timer — `cloud_sync_now` is only ever called by
+/// the user pressing Sync now — so after a restart a signed-in account stayed
+/// nameless and pictureless until they happened to press it. Not slow:
+/// indefinite.
+///
+/// Cheap when signed out. `refresh_me` returns before touching the network if
+/// the Keychain holds no token.
+///
+/// The result arrives by `cloud:status` rather than being awaited, so it does
+/// not matter that the webview is still loading when this is called — the store
+/// reads a snapshot when it mounts, and the listener in App.tsx catches the emit
+/// if it lands after that.
+pub fn refresh_on_launch(app: tauri::AppHandle) {
+    refresh_me(app);
+}
+
 /// Refresh the cached `/api/me` on a background thread.
 fn refresh_me(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -372,5 +396,19 @@ mod tests {
     #[test]
     fn the_status_event_name_matches_the_bindings() {
         assert_eq!(STATUS_EVENT, "cloud:status");
+    }
+
+    #[test]
+    fn a_fresh_runtime_knows_nothing_about_the_account() {
+        // This is why `refresh_on_launch` has to exist. The identity is held in
+        // memory only, so a launch starts blank no matter how good the stored
+        // credential is, and nothing fetches it on a schedule.
+        //
+        // If this ever stops being true — someone persists the identity — the
+        // launch fetch stops being the only thing standing between a signed-in
+        // user and a nameless account, and this test is where to notice that.
+        let runtime = Runtime::default();
+        assert!(runtime.me.is_none(), "a launch cannot start knowing the account");
+        assert!(runtime.avatar.is_none(), "nor its picture");
     }
 }
