@@ -1,7 +1,9 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
+import { CaretRight } from "@phosphor-icons/react"
 import { openUrl } from "@tauri-apps/plugin-opener"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { FocusTrapDialog } from "@/components/ui/focus-trap-dialog"
 import type { CloudConnection, CloudStatus } from "@/bindings"
 import { PixelAvatar } from "@/components/pixel-avatar"
 import { useAppCloudStore } from "@/stores/app-cloud-store"
@@ -23,15 +25,27 @@ import { cn } from "@/lib/utils"
  *
  *   - the heading row carries the state, the way Plugins carries its toggle,
  *     which gets the status out of the panel and into the place the eye lands
- *   - controls sit in the `bg-muted/50` tray on `border-border/60` rows, the
+ *   - controls sit on `border-border/60` rows in the `bg-muted/50` tray, the
  *     same tray the radio groups and the plugin list use
- *   - the two web addresses are `variant="link"` buttons, the way Supporter
- *     links to keylight.dev — they were printed as raw URLs the reader could
- *     not click and had to retype
+ *   - the two web addresses are buttons that open a browser, where they were
+ *     printed as raw URLs — in a desktop app a url in body text is one nothing
+ *     can click and the reader has to retype
  *
- * The account row is new and replaces nothing: signing in is the one setting on
- * this page that is about a person rather than a preference, and the avatar is
- * already fetched for the rail.
+ * ## Why the section is one card
+ *
+ * Signed in, the only thing on the page is the account: who you are and when it
+ * last synced. Everything else — the sharing toggle, syncing on demand, signing
+ * out, the two links — is behind it, in the same `FocusTrapDialog` the Advanced
+ * section opens.
+ *
+ * Those controls are not things anyone adjusts while passing through Settings.
+ * They were costing a permanent seven rows on a page that is already long, to
+ * say things most readers only need once. The card keeps the part worth
+ * glancing at and puts the rest one click away.
+ *
+ * Signed OUT is not a card. There is no account to name, and the one thing to
+ * do is sign in — burying that behind a modal would make the primary action of
+ * the section cost two clicks, so it and the sharing toggle stay in place.
  */
 
 /** The short label beside the state dot. */
@@ -73,6 +87,29 @@ function canSignIn(status: CloudStatus): boolean {
   return !status.signedIn || status.state === "sign_in_required"
 }
 
+/** The sharing toggle and the warning that goes with it. */
+function ShareRow({
+  status, setSyncEnabled,
+}: { status: CloudStatus; setSyncEnabled: (on: boolean) => void }) {
+  return (
+    <div className="rounded-md border border-border/60 bg-background px-3 py-2 text-left">
+      <label className="flex items-center gap-2 text-sm select-none text-foreground">
+        <Checkbox
+          key={`cloud-sync-${status.syncEnabled}`}
+          checked={status.syncEnabled}
+          onCheckedChange={(checked) => setSyncEnabled(checked === true)}
+          aria-label="Share my usage on the leaderboard"
+        />
+        Share my usage on the leaderboard
+      </label>
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        Your username and token counts will be public. Turning this off stops
+        future uploads — nothing is deleted.
+      </p>
+    </div>
+  )
+}
+
 export function SettingsCloudSection() {
   const status = useAppCloudStore((s) => s.status)
   const hydrate = useAppCloudStore((s) => s.hydrate)
@@ -87,6 +124,7 @@ export function SettingsCloudSection() {
 
   const name = status.displayName ?? status.username
   const username = status.username
+  const [open, setOpen] = useState(false)
 
   return (
     <section>
@@ -104,95 +142,103 @@ export function SettingsCloudSection() {
         Keep your history and track your rank
       </p>
 
-      <div className="bg-muted/50 rounded-lg p-1 space-y-1">
-        {status.signedIn && (
-          <div className="flex items-center gap-2.5 rounded-md border border-border/60 bg-background px-3 py-2">
-            <PixelAvatar src={status.avatar} seed={status.avatarSeed} size={26} />
-            <span className="min-w-0">
-              {name && (
-                <span className="block truncate text-sm font-medium text-foreground">{name}</span>
-              )}
-              <span className="block truncate text-xs text-muted-foreground">
-                Last synced: {formatLastSync(status.lastSyncAt)}
-              </span>
+      {status.signedIn ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`Cloud account${name ? `: ${name}` : ""}`}
+          className="flex w-full items-center gap-2.5 rounded-lg border border-border/60 bg-background
+                     px-3 py-2 text-left transition-colors hover:bg-muted/50
+                     focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <PixelAvatar src={status.avatar} seed={status.avatarSeed} size={30} />
+          <span className="min-w-0">
+            {name && (
+              <span className="block truncate text-sm font-medium text-foreground">{name}</span>
+            )}
+            <span className="block truncate text-xs text-muted-foreground">
+              Last synced: {formatLastSync(status.lastSyncAt)}
             </span>
-          </div>
-        )}
-
-        <div className="rounded-md border border-border/60 bg-background px-3 py-2">
-          <label className="flex items-center gap-2 text-sm select-none text-foreground">
-            <Checkbox
-              key={`cloud-sync-${status.syncEnabled}`}
-              checked={status.syncEnabled}
-              onCheckedChange={(checked) => void setSyncEnabled(checked === true)}
-              aria-label="Share my usage on the leaderboard"
-            />
-            Share my usage on the leaderboard
-          </label>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Your username and token counts will be public. Turning this off stops
-            future uploads — nothing is deleted.
-          </p>
+          </span>
+          <CaretRight aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground" />
+        </button>
+      ) : (
+        <div className="bg-muted/50 rounded-lg p-1 space-y-1">
+          <ShareRow status={status} setSyncEnabled={(on) => void setSyncEnabled(on)} />
+          <Button type="button" size="sm" className="w-full" onClick={() => void signIn()}>
+            Sign in with GitHub
+          </Button>
         </div>
+      )}
 
-        {status.message && (
-          <p className="px-3 py-1 text-xs text-muted-foreground">{status.message}</p>
-        )}
+      {open && (
+        <FocusTrapDialog
+          label="Cloud"
+          focusableSelector='button, [role="checkbox"]'
+          onClose={() => setOpen(false)}
+        >
+          <h2 className="text-lg font-semibold mb-3">Cloud</h2>
+          <div className="space-y-2">
+            <ShareRow status={status} setSyncEnabled={(on) => void setSyncEnabled(on)} />
 
-        <div className="flex gap-1">
-          {canSignIn(status) ? (
-            <Button type="button" size="sm" className="flex-1" onClick={() => void signIn()}>
-              Sign in with GitHub
-            </Button>
-          ) : (
+            {status.message && (
+              <p className="px-1 text-xs text-muted-foreground">{status.message}</p>
+            )}
+
+            {canSignIn(status) ? (
+              <Button type="button" size="sm" className="w-full" onClick={() => void signIn()}>
+                Sign in with GitHub
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => void syncNow()}
+                disabled={status.state === "syncing" || !status.syncEnabled}
+              >
+                Sync now
+              </Button>
+            )}
+
+            {/* Two different places on purpose: /account is where you change
+                your picture and visibility, /u/<name> is what everyone else
+                sees. As buttons rather than printed urls — this is a desktop
+                app, so a url in body text is one the reader has to retype. */}
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="flex-1"
-              onClick={() => void syncNow()}
-              disabled={status.state === "syncing" || !status.syncEnabled}
+              className="w-full"
+              onClick={() => void openUrl(ACCOUNT_URL)}
             >
-              Sync now
+              Picture and visibility
             </Button>
-          )}
-          {status.signedIn && (
+            {username && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => void openUrl(profileUrl(username))}
+              >
+                Your public profile
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="flex-1"
+              className="w-full"
               onClick={() => void signOut()}
             >
               Sign out
             </Button>
-          )}
-        </div>
-      </div>
-
-      {status.signedIn && (
-        // Two different places on purpose: /account is where you change your
-        // picture and visibility, /u/<name> is what everyone else sees. As
-        // buttons rather than printed urls — this is a desktop app, so a url in
-        // body text is something the reader has to retype by hand.
-        <div className="mt-2 flex flex-wrap items-center gap-x-4">
-          <Button
-            variant="link"
-            className="h-auto p-0 text-xs text-muted-foreground"
-            onClick={() => void openUrl(ACCOUNT_URL)}
-          >
-            Picture and visibility
-          </Button>
-          {username && (
-            <Button
-              variant="link"
-              className="h-auto p-0 text-xs text-muted-foreground"
-              onClick={() => void openUrl(profileUrl(username))}
-            >
-              Your public profile
-            </Button>
-          )}
-        </div>
+          </div>
+        </FocusTrapDialog>
       )}
     </section>
   )
