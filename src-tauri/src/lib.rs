@@ -29,6 +29,15 @@ use std::time::Duration;
 /// to a full interval every time the panel opens. 0 = not yet scheduled.
 static NEXT_UPDATE_AT_MS: AtomicU64 = AtomicU64::new(0);
 
+/// Unix-ms of the last cloud sync ATTEMPT, or 0 for "not yet this launch".
+///
+/// In memory rather than in the settings store, deliberately. Starting at zero
+/// makes the first scheduler tick after launch always due, so someone who runs
+/// the app for twenty minutes a day still uploads daily — which a persisted
+/// hourly clock would not guarantee. The cost is one sync per launch, and a
+/// sync that finds nothing new overwrites identical rows.
+static LAST_CLOUD_SYNC_ATTEMPT_MS: AtomicU64 = AtomicU64::new(0);
+
 fn unix_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -612,8 +621,64 @@ fn start_auto_update_scheduler(
                 batch_id,
                 true,
             );
+            // AFTER the two early `continue`s above, deliberately: a user who has
+            // switched off every plugin has switched off tracking, and uploading
+            // for them anyway would be surprising. The reason is consent, not
+            // data — cloud::sync::collect_rows reads the provider logs itself and
+            // does not need the probe that just ran.
+            maybe_sync_cloud(&app_handle);
         }
     });
+}
+
+/// Upload to UsagePal Cloud, if this tick is the one that should.
+///
+/// Called from the auto-update scheduler rather than from a timer of its own:
+/// that thread already survives App Nap, already re-reads its settings each
+/// cycle, and already fires within one slice of a wake from suspend in both
+/// directions. A second timer would have to reproduce all of it.
+///
+/// Cheap for the overwhelming majority of users, who are not signed in: the two
+/// gates below are a settings-store read and a Keychain read, and neither
+/// touches the network. Nothing here blocks — `spawn_sync` returns immediately,
+/// having moved the request onto its own thread, and no-ops if a sync from a
+/// previous tick or from Sync now is still running.
+fn maybe_sync_cloud(app: &tauri::AppHandle) {
+    // Cheapest gate first: a JSON settings read, no Keychain, no network.
+    if !cloud::status::sync_enabled(app) {
+        return;
+    }
+    let signed_in = cloud::token::device_token_store()
+        .map(|store| store.has())
+        .unwrap_or(false);
+    if !signed_in {
+        // Not an error and not logged. Sync switched on with no credential is
+        // an ordinary state — `cloud::status::derive` already renders it as
+        // "sign in again" — and warning about it every tick would fill the log
+        // with a thing the user has already been told once.
+        return;
+    }
+
+    let now_ms = unix_now_ms();
+    let last_attempt_ms = LAST_CLOUD_SYNC_ATTEMPT_MS.load(Ordering::Relaxed);
+    if !cloud::sync::cloud_sync_due(
+        last_attempt_ms,
+        now_ms,
+        cloud::sync::CLOUD_SYNC_MIN_INTERVAL_MS,
+    ) {
+        return;
+    }
+    // Recorded BEFORE spawning, so a slow or failing sync cannot be started
+    // again by the next tick. This is the "attempt, not success" half of the
+    // throttle; see cloud_sync_due.
+    LAST_CLOUD_SYNC_ATTEMPT_MS.store(now_ms, Ordering::Relaxed);
+
+    let last_sync_at_ms = cloud::status::last_sync_at(app);
+    log::info!("cloud sync: scheduled run starting");
+    cloud::commands::spawn_sync(
+        app.clone(),
+        cloud::sync::SyncScope::Recent { last_sync_at_ms },
+    );
 }
 
 /// Return the currently enabled, cached usage snapshots so the frontend can
