@@ -763,39 +763,49 @@ fn maybe_sync_cloud(app: &tauri::AppHandle) {
 ///
 /// A missing timestamp — never synced — reads as 0 and therefore as due, which
 /// is what a first run should do.
-fn maybe_sync_on_launch(app: &tauri::AppHandle) {
-    if !cloud::status::sync_enabled(app) {
-        return;
-    }
-    let signed_in = cloud::token::device_token_store()
-        .map(|store| store.has())
-        .unwrap_or(false);
-    if !signed_in {
-        return;
-    }
+///
+/// Runs its whole body on a background thread, mirroring `refresh_on_launch`.
+/// `cloud::token::device_token_store()?.has()` below is a Keychain read, and
+/// the Security framework can stall it indefinitely — an ACL re-prompt after a
+/// signing-identity change, a locked keychain, a permission dialog sitting
+/// behind another window. `.setup()` has to run to completion before
+/// activation policy, tray and panel are set up, so anything on this path
+/// that can hang must not run inline on the setup thread.
+fn maybe_sync_on_launch(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        if !cloud::status::sync_enabled(&app) {
+            return;
+        }
+        let signed_in = cloud::token::device_token_store()
+            .map(|store| store.has())
+            .unwrap_or(false);
+        if !signed_in {
+            return;
+        }
 
-    let now_ms = unix_now_ms();
-    // Negative is nonsense for an epoch and would wrap on the cast; treat it as
-    // "never synced", which errs toward uploading rather than toward silence.
-    let last_success_ms = cloud::status::last_sync_at(app)
-        .filter(|ms| *ms > 0)
-        .map(|ms| ms as u64)
-        .unwrap_or(0);
-    if !cloud_sync_due_at_launch(last_success_ms, now_ms) {
-        return;
-    }
+        let now_ms = unix_now_ms();
+        // Negative is nonsense for an epoch and would wrap on the cast; treat it as
+        // "never synced", which errs toward uploading rather than toward silence.
+        let last_success_ms = cloud::status::last_sync_at(&app)
+            .filter(|ms| *ms > 0)
+            .map(|ms| ms as u64)
+            .unwrap_or(0);
+        if !cloud_sync_due_at_launch(last_success_ms, now_ms) {
+            return;
+        }
 
-    // The in-session clock starts from the launch sync, so the next scheduled
-    // run is a full interval after this one rather than at the first tick.
-    LAST_CLOUD_SYNC_ATTEMPT_MS.store(now_ms, Ordering::Relaxed);
+        // The in-session clock starts from the launch sync, so the next scheduled
+        // run is a full interval after this one rather than at the first tick.
+        LAST_CLOUD_SYNC_ATTEMPT_MS.store(now_ms, Ordering::Relaxed);
 
-    let last_sync_at_ms = cloud::status::last_sync_at(app);
-    if cloud::commands::spawn_sync(
-        app.clone(),
-        cloud::sync::SyncScope::Recent { last_sync_at_ms },
-    ) {
-        log::info!("cloud sync: launch run starting");
-    }
+        let last_sync_at_ms = cloud::status::last_sync_at(&app);
+        if cloud::commands::spawn_sync(
+            app.clone(),
+            cloud::sync::SyncScope::Recent { last_sync_at_ms },
+        ) {
+            log::info!("cloud sync: launch run starting");
+        }
+    });
 }
 
 /// Whether a launch should upload, given the persisted last-success time.
@@ -1163,7 +1173,7 @@ pub fn run() {
             // After refresh_on_launch, not before: both spawn their own threads,
             // and starting the identity fetch first means the account name and
             // picture are on their way while the upload runs.
-            maybe_sync_on_launch(&app.handle().clone());
+            maybe_sync_on_launch(app.handle().clone());
 
             std::thread::spawn(crate::keylight::report_on_launch);
 
