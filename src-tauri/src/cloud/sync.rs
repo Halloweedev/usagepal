@@ -212,6 +212,39 @@ pub fn recent_since(last_sync_at_ms: Option<i64>, now: time::OffsetDateTime) -> 
     )
 }
 
+/// The floor between two cloud syncs.
+///
+/// Deliberately NOT the plugin probe interval. That one is a user-facing
+/// setting which defaults to fifteen minutes and can be set lower; the server
+/// rate-limits. Tying the two together would turn a settings change into a 429.
+///
+/// An hour is chosen against what a miss costs, which is nothing: `SyncScope::
+/// Recent` re-sends a week and widens that window to cover the gap since the
+/// last success (see `recent_since`), so a skipped hour is repaired by the next
+/// run rather than lost.
+pub const CLOUD_SYNC_MIN_INTERVAL_MS: u64 = 60 * 60 * 1_000;
+
+/// Whether enough time has passed since the last sync ATTEMPT.
+///
+/// Attempt, not success, and the distinction is the point: throttling on the
+/// last success would make a persistently failing sync retry on every tick
+/// forever — the exact opposite of backing off — while the server is already
+/// telling us to stop.
+///
+/// `now_ms` before `last_attempt_ms` reads as DUE rather than as a huge
+/// remaining wait. A restored backup or a corrected clock must never be able to
+/// quietly stop uploading; `recent_since` takes the same view of a last-sync
+/// time in the future, for the same reason.
+///
+/// Pure, and takes its clock as an argument, so the whole schedule is testable
+/// without a thread, a timer, or an app handle.
+pub fn cloud_sync_due(last_attempt_ms: u64, now_ms: u64, min_interval_ms: u64) -> bool {
+    if now_ms < last_attempt_ms {
+        return true;
+    }
+    now_ms - last_attempt_ms >= min_interval_ms
+}
+
 /// Collect every row this device should report.
 pub fn collect_rows(scope: SyncScope, now: time::OffsetDateTime) -> Vec<SyncDayRow> {
     let since = match scope {
@@ -494,5 +527,49 @@ mod tests {
         let now = time::OffsetDateTime::from_unix_timestamp(1_785_000_000).unwrap();
         let last = (1_785_000_000 + 30 * 86_400) * 1_000;
         assert_eq!(recent_since(Some(last), now), "20260718");
+    }
+
+    #[test]
+    fn the_first_tick_after_launch_is_always_due() {
+        // The attempt clock is in-memory and starts at zero, which is what makes
+        // a user who runs the app twenty minutes a day still sync daily. If this
+        // ever stops being true, that user silently stops uploading.
+        assert!(cloud_sync_due(0, 1_785_000_000_000, CLOUD_SYNC_MIN_INTERVAL_MS));
+    }
+
+    #[test]
+    fn a_sync_inside_the_hour_is_not_due_again() {
+        let last = 1_785_000_000_000u64;
+        // 59 minutes later: the probe tick has fired four times by now at the
+        // default 15-minute interval, and none of them may sync.
+        assert!(!cloud_sync_due(last, last + 59 * 60_000, CLOUD_SYNC_MIN_INTERVAL_MS));
+        // Exactly on the hour is due — the boundary is inclusive.
+        assert!(cloud_sync_due(last, last + 60 * 60_000, CLOUD_SYNC_MIN_INTERVAL_MS));
+        assert!(cloud_sync_due(last, last + 61 * 60_000, CLOUD_SYNC_MIN_INTERVAL_MS));
+    }
+
+    #[test]
+    fn a_clock_that_jumped_backwards_makes_sync_due_rather_than_stalling_it() {
+        // A restored backup or a corrected clock. Subtracting would saturate to
+        // zero and hold sync off for up to an hour; worse, a clock set far
+        // forward and then back would hold it off indefinitely. recent_since
+        // takes the same view of a last-sync time in the future, for the same
+        // reason: a bad clock must never quietly stop uploading.
+        let last = 1_785_000_000_000u64;
+        assert!(cloud_sync_due(last, last - 30 * 86_400_000, CLOUD_SYNC_MIN_INTERVAL_MS));
+    }
+
+    #[test]
+    fn the_cloud_floor_is_independent_of_and_above_the_probe_interval() {
+        // The probe cadence is user-configurable and defaults to 15 minutes;
+        // the server rate-limits. If someone ever "simplifies" this by reusing
+        // the probe interval, this is where it is caught.
+        assert_eq!(CLOUD_SYNC_MIN_INTERVAL_MS, 3_600_000);
+        let default_probe_ms =
+            crate::local_http_api::cache::DEFAULT_AUTO_UPDATE_INTERVAL_MINUTES * 60 * 1_000;
+        assert!(
+            CLOUD_SYNC_MIN_INTERVAL_MS > default_probe_ms,
+            "cloud sync must be rarer than the probe it rides on"
+        );
     }
 }
