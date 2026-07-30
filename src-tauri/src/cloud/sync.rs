@@ -576,4 +576,23 @@ mod tests {
             "cloud sync must be rarer than the probe it rides on"
         );
     }
+
+    #[test]
+    fn a_launch_syncs_only_when_the_last_successful_one_is_stale() {
+        // The launch check reuses cloud_sync_due, but reads the PERSISTED
+        // last-success time rather than the in-memory attempt clock. This test
+        // pins the rule in the units that clock is actually stored in
+        // (milliseconds, via cloud.lastSuccessfulSyncAt).
+        let now = 1_785_000_000_000u64;
+
+        // Never synced — the settings key is absent, which the caller maps to 0.
+        assert!(cloud_sync_due(0, now, CLOUD_SYNC_MIN_INTERVAL_MS));
+
+        // Synced two hours ago: stale, so opening the app uploads.
+        assert!(cloud_sync_due(now - 2 * 60 * 60 * 1_000, now, CLOUD_SYNC_MIN_INTERVAL_MS));
+
+        // Synced ten minutes ago: quitting and reopening must NOT re-upload.
+        // This is the whole reason the launch sync is conditional.
+        assert!(!cloud_sync_due(now - 10 * 60 * 1_000, now, CLOUD_SYNC_MIN_INTERVAL_MS));
+    }
 }

@@ -744,6 +744,72 @@ fn maybe_sync_cloud(app: &tauri::AppHandle) {
     }
 }
 
+/// Upload once at launch, if the last successful sync is already stale.
+///
+/// The scheduler cannot help here: it waits a full probe interval before its
+/// first tick, so a session shorter than that interval — 15 minutes by default,
+/// up to 60 — would never upload at all. Verified by hand: on a 5-minute
+/// interval the first upload landed 307 seconds after launch, and nothing
+/// before it.
+///
+/// **Conditional, and that is the point.** An unconditional launch sync would
+/// make quit-and-reopen a way to hammer a rate-limited server, and this is a
+/// menubar app people open and close all day. So it consults the PERSISTED
+/// last-success time and syncs only when that is already older than the floor.
+///
+/// Two clocks, one predicate: `LAST_CLOUD_SYNC_ATTEMPT_MS` governs within a
+/// session and resets each launch; `cloud.lastSuccessfulSyncAt` governs across
+/// launches and survives one. Both are judged by `cloud_sync_due`.
+///
+/// A missing timestamp — never synced — reads as 0 and therefore as due, which
+/// is what a first run should do.
+fn maybe_sync_on_launch(app: &tauri::AppHandle) {
+    if !cloud::status::sync_enabled(app) {
+        return;
+    }
+    let signed_in = cloud::token::device_token_store()
+        .map(|store| store.has())
+        .unwrap_or(false);
+    if !signed_in {
+        return;
+    }
+
+    let now_ms = unix_now_ms();
+    // Negative is nonsense for an epoch and would wrap on the cast; treat it as
+    // "never synced", which errs toward uploading rather than toward silence.
+    let last_success_ms = cloud::status::last_sync_at(app)
+        .filter(|ms| *ms > 0)
+        .map(|ms| ms as u64)
+        .unwrap_or(0);
+    if !cloud_sync_due_at_launch(last_success_ms, now_ms) {
+        return;
+    }
+
+    // The in-session clock starts from the launch sync, so the next scheduled
+    // run is a full interval after this one rather than at the first tick.
+    LAST_CLOUD_SYNC_ATTEMPT_MS.store(now_ms, Ordering::Relaxed);
+
+    let last_sync_at_ms = cloud::status::last_sync_at(app);
+    if cloud::commands::spawn_sync(
+        app.clone(),
+        cloud::sync::SyncScope::Recent { last_sync_at_ms },
+    ) {
+        log::info!("cloud sync: launch run starting");
+    }
+}
+
+/// Whether a launch should upload, given the persisted last-success time.
+///
+/// A thin named wrapper over `cloud_sync_due` so the call site reads as the rule
+/// it implements rather than as a generic comparison.
+fn cloud_sync_due_at_launch(last_success_ms: u64, now_ms: u64) -> bool {
+    cloud::sync::cloud_sync_due(
+        last_success_ms,
+        now_ms,
+        cloud::sync::CLOUD_SYNC_MIN_INTERVAL_MS,
+    )
+}
+
 /// Return the currently enabled, cached usage snapshots so the frontend can
 /// hydrate immediately on open (or after the WebView was throttled while
 /// hidden) without waiting for a fresh probe.
@@ -1093,6 +1159,11 @@ pub fn run() {
             // timer — so a restart showed a nameless account with a generated
             // avatar until Sync now was pressed by hand.
             cloud::commands::refresh_on_launch(app.handle().clone());
+
+            // After refresh_on_launch, not before: both spawn their own threads,
+            // and starting the identity fetch first means the account name and
+            // picture are on their way while the upload runs.
+            maybe_sync_on_launch(&app.handle().clone());
 
             std::thread::spawn(crate::keylight::report_on_launch);
 
