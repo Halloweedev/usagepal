@@ -333,7 +333,10 @@ pub fn cloud_set_sync_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Re
     status::set_sync_enabled(&app_handle, enabled)?;
     emit(&app_handle);
     if enabled {
-        spawn_sync(app_handle, SyncScope::Recent);
+        // Read before the handle moves. Turning sync back on after a long spell
+        // off is exactly the case the widened window exists for.
+        let last_sync_at_ms = status::last_sync_at(&app_handle);
+        spawn_sync(app_handle, SyncScope::Recent { last_sync_at_ms });
     }
     Ok(())
 }
@@ -341,7 +344,8 @@ pub fn cloud_set_sync_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Re
 #[tauri::command]
 #[specta::specta]
 pub fn cloud_sync_now(app_handle: tauri::AppHandle) -> Result<(), String> {
-    spawn_sync(app_handle, SyncScope::Recent);
+    let last_sync_at_ms = status::last_sync_at(&app_handle);
+    spawn_sync(app_handle, SyncScope::Recent { last_sync_at_ms });
     Ok(())
 }
 

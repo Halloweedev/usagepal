@@ -46,8 +46,10 @@ pub const RECENT_DAYS: i64 = 7;
 /// How much history to send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncScope {
-    /// The last [`RECENT_DAYS`] days — the routine case.
-    Recent,
+    /// The routine case: [`RECENT_DAYS`], widened to cover any gap since the
+    /// last successful sync. Carries that timestamp rather than reading it,
+    /// which keeps this module free of the app handle and unit-testable.
+    Recent { last_sync_at_ms: Option<i64> },
     /// Everything available. The first sync after signing in.
     Full,
 }
@@ -179,8 +181,29 @@ pub fn batch(rows: &[SyncDayRow]) -> Vec<&[SyncDayRow]> {
 /// in both directions: UTC is never more than a day from any local date, and
 /// erring EARLY only re-sends a day that would be overwritten anyway. Erring
 /// late would silently drop a day, so the asymmetry is the point.
-pub fn recent_since(now: time::OffsetDateTime) -> String {
-    let day = now.date() - time::Duration::days(RECENT_DAYS);
+///
+/// The window reaches back to whichever is EARLIER: [`RECENT_DAYS`], or the day
+/// before `last_sync_at_ms`. A fixed week alone loses data permanently, because
+/// only signing in asks for everything — so a fortnight with the app shut left
+/// every day of the gap outside all subsequent windows, unreachable, while the
+/// local logs still held them. Reaching back to the last sync closes that on the
+/// next run instead of never.
+///
+/// A `last_sync_at_ms` in the future — a clock that jumped, a restored backup —
+/// is ignored rather than trusted, since honouring it would narrow the window
+/// and quietly stop uploading. The same comparison that picks the earlier bound
+/// handles it, so there is no separate branch to keep in step.
+pub fn recent_since(last_sync_at_ms: Option<i64>, now: time::OffsetDateTime) -> String {
+    let week_floor = now.date() - time::Duration::days(RECENT_DAYS);
+    // A day of margin: the day a sync landed on was still in progress when it
+    // ran, so re-send it rather than trusting it was complete.
+    let from_last_sync = last_sync_at_ms
+        .and_then(|ms| time::OffsetDateTime::from_unix_timestamp(ms / 1_000).ok())
+        .map(|at| at.date() - time::Duration::days(1));
+    let day = match from_last_sync {
+        Some(earlier) if earlier < week_floor => earlier,
+        _ => week_floor,
+    };
     format!(
         "{:04}{:02}{:02}",
         day.year(),
@@ -192,7 +215,7 @@ pub fn recent_since(now: time::OffsetDateTime) -> String {
 /// Collect every row this device should report.
 pub fn collect_rows(scope: SyncScope, now: time::OffsetDateTime) -> Vec<SyncDayRow> {
     let since = match scope {
-        SyncScope::Recent => Some(recent_since(now)),
+        SyncScope::Recent { last_sync_at_ms } => Some(recent_since(last_sync_at_ms, now)),
         SyncScope::Full => None,
     };
     let mut rows = Vec::new();
@@ -427,7 +450,7 @@ mod tests {
     #[test]
     fn recent_since_reaches_back_a_week_in_ccusages_format() {
         let now = time::OffsetDateTime::from_unix_timestamp(1_785_000_000).unwrap();
-        let since = recent_since(now);
+        let since = recent_since(None, now);
         assert_eq!(since.len(), 8, "ccusage wants YYYYMMDD, not YYYY-MM-DD");
         assert!(since.chars().all(|c| c.is_ascii_digit()));
         // 2026-07-25 minus 7 days.
@@ -439,6 +462,37 @@ mod tests {
         // 2026-07-03 -> 2026-06-26, not "20260703"-7 done as arithmetic on the
         // day component.
         let now = time::OffsetDateTime::from_unix_timestamp(1_783_100_000).unwrap();
-        assert_eq!(recent_since(now), "20260626");
+        assert_eq!(recent_since(None, now), "20260626");
+    }
+
+    /// The gap this whole change exists to close: nothing re-sends a day once it
+    /// falls out of the rolling window, because only sign-in asks for
+    /// everything. Three weeks with the app shut therefore left a permanent hole
+    /// in the cloud history while the local logs still had every day of it.
+    #[test]
+    fn recent_since_reaches_back_to_the_last_sync_when_that_is_older_than_a_week() {
+        let now = time::OffsetDateTime::from_unix_timestamp(1_785_000_000).unwrap(); // 2026-07-25
+        // Synced 21 days before `now`, then the app was closed.
+        let last = (1_785_000_000 - 21 * 86_400) * 1_000;
+        // A day of margin past the last sync, so the day the sync itself landed
+        // on is re-sent rather than trusted to have been complete at the time.
+        assert_eq!(recent_since(Some(last), now), "20260703");
+    }
+
+    #[test]
+    fn recent_since_keeps_the_week_floor_when_the_last_sync_is_recent() {
+        let now = time::OffsetDateTime::from_unix_timestamp(1_785_000_000).unwrap();
+        // Synced two days ago: the week floor is the wider of the two, so it wins.
+        let last = (1_785_000_000 - 2 * 86_400) * 1_000;
+        assert_eq!(recent_since(Some(last), now), "20260718");
+    }
+
+    #[test]
+    fn recent_since_ignores_a_last_sync_in_the_future() {
+        // A clock that jumped, or a restored backup. Trusting it would narrow the
+        // window to nothing and quietly stop uploading.
+        let now = time::OffsetDateTime::from_unix_timestamp(1_785_000_000).unwrap();
+        let last = (1_785_000_000 + 30 * 86_400) * 1_000;
+        assert_eq!(recent_since(Some(last), now), "20260718");
     }
 }
