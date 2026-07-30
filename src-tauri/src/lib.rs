@@ -32,10 +32,22 @@ static NEXT_UPDATE_AT_MS: AtomicU64 = AtomicU64::new(0);
 /// Unix-ms of the last cloud sync ATTEMPT, or 0 for "not yet this launch".
 ///
 /// In memory rather than in the settings store, deliberately. Starting at zero
-/// makes the first scheduler tick after launch always due, so someone who runs
-/// the app for twenty minutes a day still uploads daily — which a persisted
-/// hourly clock would not guarantee. The cost is one sync per launch, and a
-/// sync that finds nothing new overwrites identical rows.
+/// makes the first scheduler tick THAT REACHES `maybe_sync_cloud` always due —
+/// but that tick is not the same as launch. `start_auto_update_scheduler` sets
+/// `cycle_start_ms = now` at startup and waits a FULL probe interval before the
+/// first tick fires at all, so the earliest a sync can happen is one interval
+/// after launch, not at launch. A session shorter than the configured interval
+/// (5/15/30/60 minutes) never reaches a tick, and so never auto-syncs — at the
+/// 30- and 60-minute settings, a twenty-minute session uploads nothing.
+///
+/// The flip side: because this clock lives here and not on disk, it does not
+/// survive a restart. Quitting and reopening the app resets it to zero, so
+/// repeated quit/reopen cycles can sync far more often than once an hour — the
+/// real ceiling on frequency is "how often the app relaunches", not
+/// `CLOUD_SYNC_MIN_INTERVAL_MS`. A sync that finds nothing new is harmless
+/// (it overwrites identical rows), so this is a missed-session risk and a
+/// mild over-sync risk, not a correctness bug. Closing either gap with a
+/// persisted timestamp is a product decision for a human, not made here.
 static LAST_CLOUD_SYNC_ATTEMPT_MS: AtomicU64 = AtomicU64::new(0);
 
 fn unix_now_ms() -> u64 {
@@ -638,16 +650,51 @@ fn start_auto_update_scheduler(
 /// cycle, and already fires within one slice of a wake from suspend in both
 /// directions. A second timer would have to reproduce all of it.
 ///
-/// Cheap for the overwhelming majority of users, who are not signed in: the two
-/// gates below are a settings-store read and a Keychain read, and neither
-/// touches the network. Nothing here blocks — `spawn_sync` returns immediately,
-/// having moved the request onto its own thread, and no-ops if a sync from a
-/// previous tick or from Sync now is still running.
+/// The three gates below run in a specific order and it is not incidental:
+///
+/// 1. The throttle check — an atomic load and an integer compare. Nothing
+///    else in this function is cheaper, and it is what almost every tick
+///    fails at (the default 15-minute probe interval against the hour-long
+///    sync floor), so it goes first.
+/// 2. The settings read — a JSON read off disk, no Keychain, no network.
+/// 3. The Keychain read — LAST, deliberately, because it is the one gate
+///    that can block. `TokenStore::has()` is a real `SecItemCopyMatching`
+///    against the login keychain; after an app update or a re-signed build
+///    macOS can show a modal asking to allow access, and that call blocks
+///    until a human dismisses it. This function runs on the scheduler thread,
+///    which also drives the plugin auto-update and has no supervisor and no
+///    restart — it must never park waiting on a modal, so the call that can
+///    do that is pushed behind every gate that might return first instead.
+///
+/// This reordering does not change which ticks sync: the attempt clock is
+/// only stored after all three gates pass, so the throttle's due/not-due
+/// verdict is identical regardless of gate order.
+///
+/// Nothing here blocks otherwise — `spawn_sync` returns immediately, having
+/// moved the request onto its own thread, and no-ops (returning `false`) if a
+/// sync from a previous tick or from Sync now is still running.
 fn maybe_sync_cloud(app: &tauri::AppHandle) {
-    // Cheapest gate first: a JSON settings read, no Keychain, no network.
+    // Gate 1: the throttle. Atomic load + integer compare, cheaper than both
+    // gates below, and the one nearly every tick returns at.
+    let now_ms = unix_now_ms();
+    let last_attempt_ms = LAST_CLOUD_SYNC_ATTEMPT_MS.load(Ordering::Relaxed);
+    if !cloud::sync::cloud_sync_due(
+        last_attempt_ms,
+        now_ms,
+        cloud::sync::CLOUD_SYNC_MIN_INTERVAL_MS,
+    ) {
+        return;
+    }
+
+    // Gate 2: a JSON settings read, no Keychain, no network.
     if !cloud::status::sync_enabled(app) {
         return;
     }
+
+    // Gate 3: the Keychain read, last because it is the one that can block —
+    // see the doc comment above. Everything that could bail out cheaply has
+    // already had its chance to, so this only runs for a tick that is
+    // otherwise going to sync.
     let signed_in = cloud::token::device_token_store()
         .map(|store| store.has())
         .unwrap_or(false);
@@ -659,26 +706,42 @@ fn maybe_sync_cloud(app: &tauri::AppHandle) {
         return;
     }
 
-    let now_ms = unix_now_ms();
-    let last_attempt_ms = LAST_CLOUD_SYNC_ATTEMPT_MS.load(Ordering::Relaxed);
-    if !cloud::sync::cloud_sync_due(
-        last_attempt_ms,
-        now_ms,
-        cloud::sync::CLOUD_SYNC_MIN_INTERVAL_MS,
-    ) {
-        return;
-    }
     // Recorded BEFORE spawning, so a slow or failing sync cannot be started
     // again by the next tick. This is the "attempt, not success" half of the
-    // throttle; see cloud_sync_due.
+    // throttle; see cloud_sync_due. Deliberately unconditional on what
+    // `spawn_sync` returns below — this is the attempt clock, not a success
+    // clock, and it must advance even when this tick turns out to be a no-op
+    // because a manual sync was already in flight.
     LAST_CLOUD_SYNC_ATTEMPT_MS.store(now_ms, Ordering::Relaxed);
 
+    // Exemption, on purpose: `CloudError::is_retryable()` says a refused
+    // account (`CloudAccessDisabled`, a 403) is not worth retrying, because it
+    // will not come good on its own. That is true for a single retry loop,
+    // but every account is born with cloud access disabled during the private
+    // test, and `refresh_me` — the only thing that notices access being
+    // turned on — runs at launch and after a *successful* sync only. If this
+    // scheduler stopped attempting sync after the first 403, a user whose
+    // account gets enabled would never find out short of relaunching the app.
+    // So the scheduler knowingly keeps retrying `CloudAccessDisabled` hourly
+    // (and logging a warning each time) despite `is_retryable()` saying
+    // otherwise. That log noise is the accepted cost of the account ever
+    // un-refusing itself being noticed automatically.
     let last_sync_at_ms = cloud::status::last_sync_at(app);
-    log::info!("cloud sync: scheduled run starting");
-    cloud::commands::spawn_sync(
+    let started = cloud::commands::spawn_sync(
         app.clone(),
         cloud::sync::SyncScope::Recent { last_sync_at_ms },
     );
+    if started {
+        log::info!("cloud sync: scheduled run starting");
+    } else {
+        // A manual "Sync now" (or a previous tick's sync) was still in
+        // flight, so `spawn_sync` returned without doing anything. Logging
+        // this at `info` would make it look like a scheduled run happened
+        // when it didn't — the manual test plan counts "scheduled run
+        // starting" lines as evidence, so that line must be true whenever it
+        // appears.
+        log::debug!("cloud sync: scheduled run skipped, one was already in flight");
+    }
 }
 
 /// Return the currently enabled, cached usage snapshots so the frontend can

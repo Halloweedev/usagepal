@@ -45,7 +45,10 @@ struct Runtime {
 
 impl CloudState {
     fn snapshot(&self, app: &tauri::AppHandle) -> CloudStatus {
-        let runtime = self.inner.lock().expect("cloud state mutex");
+        let runtime = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let has_token = device_token_store().map(|s| s.has()).unwrap_or(false);
         let inputs = StatusInputs {
             has_token,
@@ -184,14 +187,29 @@ fn refresh_me(app: tauri::AppHandle) {
 }
 
 /// Run a sync on a background thread.
-pub fn spawn_sync(app: tauri::AppHandle, scope: SyncScope) {
+///
+/// Returns whether this call is the one that took the job: `true` if a sync
+/// was actually spawned, `false` if it returned immediately because one was
+/// already running (from a previous scheduler tick or from Sync now).
+/// Callers that only fire-and-forget are free to ignore it; the scheduler
+/// uses it to avoid logging a run that never happened.
+pub fn spawn_sync(app: tauri::AppHandle, scope: SyncScope) -> bool {
     {
         let state = app.state::<CloudState>();
-        let mut runtime = state.inner.lock().expect("cloud state mutex");
+        // Poison-tolerant, not `.expect(..)`: this lock is reached from the
+        // auto-update scheduler thread (`maybe_sync_cloud`), which has no
+        // supervisor and no restart. A panic on some other thread while
+        // holding this mutex must not be allowed to propagate here and take
+        // that thread down with it — the file-local standard for exactly this
+        // reason is the probe queue lock in `lib.rs`.
+        let mut runtime = state
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if runtime.syncing {
             // Already running. A second pass would send the same rows to the
             // same overwrite-keyed table for no benefit.
-            return;
+            return false;
         }
         runtime.syncing = true;
     }
@@ -223,6 +241,7 @@ pub fn spawn_sync(app: tauri::AppHandle, scope: SyncScope) {
             }
         }
     });
+    true
 }
 
 /// Complete a sign-in from the deep-link callback.

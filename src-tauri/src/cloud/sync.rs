@@ -530,10 +530,14 @@ mod tests {
     }
 
     #[test]
-    fn the_first_tick_after_launch_is_always_due() {
-        // The attempt clock is in-memory and starts at zero, which is what makes
-        // a user who runs the app twenty minutes a day still sync daily. If this
-        // ever stops being true, that user silently stops uploading.
+    fn an_attempt_clock_of_zero_reads_as_due() {
+        // `last_attempt_ms == 0` is the in-memory clock's state for "no attempt
+        // yet this launch", and this is what makes the first tick that reaches
+        // `maybe_sync_cloud` always due. It is NOT the same as "always due at
+        // launch": `start_auto_update_scheduler` waits a full probe interval
+        // before the first tick fires at all, so a session shorter than that
+        // interval never reaches this check in the first place. See the doc
+        // comment on `LAST_CLOUD_SYNC_ATTEMPT_MS` in `lib.rs`.
         assert!(cloud_sync_due(0, 1_785_000_000_000, CLOUD_SYNC_MIN_INTERVAL_MS));
     }
 
