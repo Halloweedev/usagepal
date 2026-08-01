@@ -12,10 +12,10 @@
  * picture is a property of the public profile. The app links out rather than
  * duplicating that surface.
  */
-export const ACCOUNT_URL = "https://usagepal.app/account"
+export const ACCOUNT_URL = "https://usagepal.com/account"
 
 /** A public profile, by username. Append the username. */
-export const PROFILE_BASE = "https://usagepal.app/u/"
+export const PROFILE_BASE = "https://usagepal.com/u/"
 
 export function profileUrl(username: string): string {
   return `${PROFILE_BASE}${username}`

@@ -3,7 +3,7 @@
 //! ## The shape of the flow (spec §5.1)
 //!
 //! 1. Mint a random `state` nonce and hold it in memory.
-//! 2. Open `https://usagepal.app/connect/app?state=<nonce>` in the system
+//! 2. Open `https://usagepal.com/connect/app?state=<nonce>` in the system
 //!    browser.
 //! 3. The site signs the user in with GitHub if needed and asks them to confirm.
 //! 4. It redirects to `usagepal://auth?state=<nonce>&code=<exchange_code>`.
@@ -276,7 +276,7 @@ mod tests {
         // production endpoint — the value a shipped build uses.
         let nonce = new_nonce();
         let url = connect_url(&nonce);
-        assert!(url.starts_with("https://usagepal.app/connect/app?state="), "{url}");
+        assert!(url.starts_with("https://usagepal.com/connect/app?state="), "{url}");
         assert!(url.ends_with(&nonce));
     }
 
@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn refuses_urls_that_are_not_this_apps_auth_callback() {
         for bad in [
-            "https://usagepal.app/auth?state=a&code=b", // not our scheme
+            "https://usagepal.com/auth?state=a&code=b", // not our scheme
             "usagepal://other?state=a&code=b",          // not the auth host
             "usagepal://auth?state=a",                  // no code
             "usagepal://auth?code=b",                   // no state

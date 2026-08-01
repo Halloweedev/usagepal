@@ -151,8 +151,8 @@ describe("SettingsCloudSection", () => {
 
   /**
    * The two addresses used to be printed as body text — "Change your picture
-   * and visibility at usagepal.app/account · your public profile is
-   * usagepal.app/u/<name>" — in a desktop app, where nothing in a paragraph is
+   * and visibility at usagepal.com/account · your public profile is
+   * usagepal.com/u/<name>" — in a desktop app, where nothing in a paragraph is
    * clickable and the only way to follow one was to retype it into a browser.
    */
   describe("the places this links out to", () => {
@@ -162,14 +162,14 @@ describe("SettingsCloudSection", () => {
       renderWith({ signedIn: true, state: "synced", username: "halloweedev" })
       await openAccount()
       await userEvent.click(screen.getByRole("button", { name: /picture and visibility/i }))
-      expect(opener.openUrlMock).toHaveBeenCalledWith("https://usagepal.app/account")
+      expect(opener.openUrlMock).toHaveBeenCalledWith("https://usagepal.com/account")
     })
 
     it("opens the public profile at the account's username", async () => {
       renderWith({ signedIn: true, state: "synced", username: "halloweedev" })
       await openAccount()
       await userEvent.click(screen.getByRole("button", { name: /your public profile/i }))
-      expect(opener.openUrlMock).toHaveBeenCalledWith("https://usagepal.app/u/halloweedev")
+      expect(opener.openUrlMock).toHaveBeenCalledWith("https://usagepal.com/u/halloweedev")
     })
 
     it("offers no profile link before the account has a username", async () => {
@@ -183,7 +183,11 @@ describe("SettingsCloudSection", () => {
         signedIn: true, state: "synced", username: "halloweedev",
       })
       await openAccount()
-      expect(container.textContent).not.toMatch(/usagepal\.app/)
+      // Any TLD, not the one we happen to ship. This asserted `usagepal\.app`
+      // until the domain became .com, at which point it passed for the wrong
+      // reason — nothing in the pane said `.app` any more, so it would have
+      // stayed green with a bare URL printed in full.
+      expect(container.textContent).not.toMatch(/usagepal\.\w+/)
     })
 
     it("keeps both links out of a signed-out pane", () => {

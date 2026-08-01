@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 /// Overridable so a developer can point the app at `wrangler dev` without
 /// editing code. Not a user-facing setting: an attacker-controlled base URL
 /// would be handed the device token on the next request.
-const DEFAULT_BASE_URL: &str = "https://usagepal.app";
+const DEFAULT_BASE_URL: &str = "https://usagepal.com";
 const BASE_URL_ENV: &str = "USAGEPAL_CLOUD_BASE_URL";
 
 /// An unbounded request would pin the sync thread forever on a black-holed
@@ -534,6 +534,6 @@ mod tests {
     fn base_url_defaults_to_production() {
         // The env override exists for `wrangler dev`; the default must never
         // drift to something a device token would be sent to by accident.
-        assert_eq!(DEFAULT_BASE_URL, "https://usagepal.app");
+        assert_eq!(DEFAULT_BASE_URL, "https://usagepal.com");
     }
 }
