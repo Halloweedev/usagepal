@@ -21,7 +21,7 @@ build = "build.rs"
 # warning would reach no log and no Sentry. `log` is the facade `usagepal`
 # already routes to both. No vendored file uses it.
 log = "0.4"
-jiff = { version = "0.2.24", default-features = false, features = [
+jiff = { version = "1.1.0", default-features = false, features = [
     "std",
     "tz-system",
     "tzdb-zoneinfo",
